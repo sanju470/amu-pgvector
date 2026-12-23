@@ -40,7 +40,8 @@ jobs:
       - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
       - run: uv sync --all-packages --all-extras
       - name: Run FreshIndex attack tests
-        run: PYTHONPATH=. uv run python -c "import tests.fresh.test_fresh_attacks as t; [getattr(t, k)() for k in sorted(dir(t)) if k.startswith('test_')]; print('FRESH ATTACKS: 5/5 PASSED')"
+        run: |
+          PYTHONPATH=. uv run python -c "import tests.fresh.test_fresh_attacks as t; [getattr(t, k)() for k in sorted(dir(t)) if k.startswith('test_')]; print('FRESH ATTACKS PASSED')"
       - name: Run two-DB latency & recall benchmark (1k, 10k, 100k x 0/5/20/50 ms)
         run: uv run python tests/fresh/bench_two_db.py
       - name: Re-run core leak tests (must stay 7 passed)
