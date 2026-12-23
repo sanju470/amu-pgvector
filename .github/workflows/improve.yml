@@ -1,0 +1,77 @@
+name: Improvement loop evidence
+on:
+  push:
+    branches: [research/hill-climb]
+  workflow_dispatch:
+jobs:
+  attacks:
+    name: attacks pg${{ matrix.pg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ["16", "17", "18"]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg${{ matrix.pg }}
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: amu_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d amu_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AMU_TEST_DSN: postgresql://amu_owner:amu_owner_password@localhost:5432/amu_dev
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12" }
+      - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - run: uv sync --all-packages --all-extras
+      - name: Run attacks on v0.1.3 and FINAL
+        run: |
+          mkdir -p out
+          git show 07a8fd9eadbc87ae3dfee6ca901d8dad1bd275ac:sql/amu_pgvector.sql > out/base_v0.1.3.sql
+          AMU_SQL_FILE=$PWD/out/base_v0.1.3.sql uv run pytest -v -s tests/harness/test_attacks.py > out/attacks_v013.txt 2>&1 || true
+          uv run pytest -v -s tests/harness/test_attacks.py > out/attacks_final.txt 2>&1 || true
+          echo "=== FINAL ATTACK SUMMARY ==="
+          cat out/attacks_final.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "attacks-pg${{ matrix.pg }}", path: out }
+
+  ablation-and-scale:
+    name: ablation + scale + alt write pg16
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: amu_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d amu_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AMU_TEST_DSN: postgresql://amu_owner:amu_owner_password@localhost:5432/amu_dev
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12" }
+      - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - run: uv sync --all-packages --all-extras
+      - name: Run alternating write, ablation, and 100-100k scale benchmark
+        run: |
+          git show 07a8fd9eadbc87ae3dfee6ca901d8dad1bd275ac:sql/amu_pgvector.sql > /tmp/base.sql
+          AMU_BASE_SQL=/tmp/base.sql AMU_FIX_SQL=$PWD/research/fix_final.sql uv run python tests/harness/ablation_scale.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "ablation-scale-pg16", path: results }
