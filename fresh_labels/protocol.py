@@ -29,6 +29,7 @@ class FreshIndex:
         self.pending: dict[int, tuple[str, bool]] = {}
         self.hidden_sources: set[str] = set()
         self.last_hb_idx_time: float = 0.0
+        self.last_hb_src_time: float = 0.0
         self.global_stale: bool = False
 
     def _drain_contiguous(self) -> None:
@@ -57,6 +58,8 @@ class FreshIndex:
         if seq <= self.applied_seq:
             return  # duplicate / already applied
         self.pending[seq] = (deal, val)
+        if not val and self.use_hide_first:
+            self.hidden_sources.add(deal)  # FA2: hide out-of-order revocation immediately
         if seq > self.latest_seen_seq:
             self.latest_seen_seq = seq
         self._drain_contiguous()
@@ -64,12 +67,19 @@ class FreshIndex:
     def on_heartbeat(self, hb_seq: int, hb_src_time: float, idx_now: float) -> None:
         if not self.use_heartbeat:
             return
-        # Update lease clock using the newer index receipt time
-        if idx_now > self.last_hb_idx_time:
-            self.last_hb_idx_time = idx_now
+        # FA5: ignore delayed/reordered heartbeats older than the newest seen source timestamp
+        if hb_src_time < self.last_hb_src_time:
+            return
+        if hb_src_time > self.last_hb_src_time:
+            self.last_hb_src_time = hb_src_time
+            if idx_now > self.last_hb_idx_time:
+                self.last_hb_idx_time = idx_now
         if self.use_seq and hb_seq > self.applied_seq:
             self.latest_seen_seq = max(self.latest_seen_seq, hb_seq)
             self.global_stale = True
+        elif self.use_seq and hb_seq == self.applied_seq and self.applied_seq >= self.latest_seen_seq:
+            # FA1: matching heartbeat proves applied_seq is current after restart
+            self.global_stale = False
         elif not self.use_seq:
             self.global_stale = False
 

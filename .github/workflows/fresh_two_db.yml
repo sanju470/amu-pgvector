@@ -1,0 +1,53 @@
+name: Fresh labels two-DB benchmark
+on:
+  push:
+    branches: [research/fresh-labels]
+  workflow_dispatch:
+jobs:
+  two-db-bench:
+    name: two-db bench + core check pg16
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      pg_source:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: src_db
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d src_db"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      pg_index:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: idx_db
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d idx_db"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      FRESH_SOURCE_DSN: postgresql://amu_owner:amu_owner_password@localhost:5432/src_db
+      FRESH_INDEX_DSN: postgresql://amu_owner:amu_owner_password@localhost:5433/idx_db
+      AMU_TEST_DSN: postgresql://amu_owner:amu_owner_password@localhost:5433/idx_db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12" }
+      - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - run: uv sync --all-packages --all-extras
+      - name: Run FreshIndex attack tests
+        run: PYTHONPATH=. uv run python -c "import tests.fresh.test_fresh_attacks as t; [getattr(t, k)() for k in sorted(dir(t)) if k.startswith('test_')]; print('FRESH ATTACKS: 5/5 PASSED')"
+      - name: Run two-DB latency & recall benchmark (1k, 10k, 100k x 0/5/20/50 ms)
+        run: uv run python tests/fresh/bench_two_db.py
+      - name: Re-run core leak tests (must stay 7 passed)
+        run: |
+          mkdir -p results
+          uv run pytest -v -s tests/harness/test_step0_baseline.py > results/core_check.txt 2>&1
+          grep -q "7 passed" results/core_check.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "fresh-two-db-pg16", path: results }
