@@ -1,0 +1,50 @@
+name: Step 0 baseline
+on:
+  push:
+    branches: [research/hill-climb]
+  workflow_dispatch:
+jobs:
+  baseline:
+    name: baseline pg${{ matrix.pg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ["16", "17", "18"]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg${{ matrix.pg }}
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: amu_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d amu_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AMU_TEST_DSN: postgresql://amu_owner:amu_owner_password@localhost:5432/amu_dev
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12" }
+      - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - run: uv sync --all-packages --all-extras
+      - name: Extract unmodified v0.1.3 SQL
+        run: |
+          mkdir -p out
+          git show 07a8fd9eadbc87ae3dfee6ca901d8dad1bd275ac:sql/amu_pgvector.sql > out/base_v0.1.3.sql
+      - name: Leak tests on v0.1.3 (must be exactly 5 failed, 2 passed)
+        run: |
+          AMU_SQL_FILE=$PWD/out/base_v0.1.3.sql uv run pytest -v -s tests/harness/test_step0_baseline.py > out/step0_baseline.txt 2>&1 || true
+          cat out/step0_baseline.txt
+          grep -q "5 failed, 2 passed" out/step0_baseline.txt
+      - name: Upstream suite on this branch
+        run: |
+          set -o pipefail
+          uv run pytest -v packages 2>&1 | tee out/upstream.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "step0-pg${{ matrix.pg }}", path: out }
