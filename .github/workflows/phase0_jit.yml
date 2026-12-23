@@ -1,0 +1,34 @@
+name: Phase 0 JIT and ANALYZE benchmark
+on:
+  push:
+    branches: [research/hill-climb]
+  workflow_dispatch:
+jobs:
+  jit-analyze:
+    name: jit/analyze pg16
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: amu_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d amu_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AMU_TEST_DSN: postgresql://amu_owner:amu_owner_password@localhost:5432/amu_dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12" }
+      - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - run: uv sync --all-packages --all-extras
+      - name: Run JIT and ANALYZE benchmark (1k, 10k, 100k x 10 repeats)
+        run: AMU_SQL_FILE=$PWD/sql/amu_pgvector.sql uv run python tests/harness/bench_jit_analyze.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "phase0-jit-pg16", path: results }

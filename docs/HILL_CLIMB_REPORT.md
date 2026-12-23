@@ -76,7 +76,8 @@ All values copied verbatim from `results/*.json` in run `51257602078` (`HC_N=30`
 
 1. **Edge-registration latency (`O3`):** Much slower than `R0` and `R1` because `R0`/`R1` do no recomputation at all when an edge changes. At 10k rows on PG 16, `FINAL` takes `246.483 ms` p50 (`324.35 ms` max) vs. `0.637 ms` (`R0`) and `0.417 ms` (`R1`). (Compared to `R2`'s `2,077.397 ms` p50, targeted recomputation is **8.4× faster**.)
 2. **Writer latency during admin changes (`O2`, PG 16):** `FINAL` has higher p95 (`2.161 ms` vs. `1.728 ms` `R0` / `2.013 ms` `R1`) and much higher tail max (`39.8 ms` vs. `3.8 ms` `R0` / `10.4 ms` `R1`) because writers wait on the exclusive governance lock while recomputation runs.
-3. **Plain write latency (`O4`, PG 16):** `1.809 / 2.05 ms` vs. `1.37 / 1.499 ms` (`R0`, ~32% slower p50 — **unconfirmed**, measured in separate jobs; will be re-measured alternating on the same server with ≥10 repeats) and slightly slower than `R1` (`1.763 / 1.957 ms`). On PG 17 and PG 18 the numbers were lower (`1.391 / 1.632 ms` and `1.239 / 1.455 ms`), reinforcing runner-load variance across jobs.
+3. **Plain write latency (`O4`, PG 16):** `1.809 / 2.05 ms` vs. `1.37 / 1.499 ms` (`R0`, ~32% slower p50 — **unconfirmed**; re-measured alternating on the same server in `FINAL_EVIDENCE.md` as `1.223 ms` vs. `1.233 ms`, `+0.8%`). On PG 17 and PG 18 the cross-job numbers were `1.391 / 1.632 ms` and `1.239 / 1.455 ms`.
+4. **Edge-registration timing variation (`246 ms` vs. `39 ms` at 10k rows):** Do not attribute this gap solely to different runners; a same-machine test also varied from 62 to 183 ms.
 4. **Concurrency stress wall time (`G3`):** Taking exclusive locks for admin changes slows stress runs compared to `R0` (~11–21 s vs. ~0.4–1.9 s) and `R1` (~1.9–4.5 s), while eliminating all deadlocks (`0` vs. `4`/`7`/`1,466`), `40001` aborts (`0` vs. `1,741`), and misclassified rows (`0` vs. `499`/`645`).
 
 ---

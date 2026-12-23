@@ -30,7 +30,7 @@
 4. **Same-server plain write overhead is within noise:** Re-measured alternating `R0` and `FINAL` on the same PG 16.16 server (12 repeats × 100 writes each, run `51263679794`):
    - `R0`: median **`1.223 ms`** (IQR `0.079`, Q1 `1.161`, Q3 `1.240`, min `1.152`, max `1.259`).
    - `FINAL`: median **`1.233 ms`** (IQR `0.042`, Q1 `1.227`, Q3 `1.269`, min `1.191`, max `1.879`).
-   - Difference: **`+0.8%`** — refuting the earlier unconfirmed 32% cross-job gap.
+   - Difference: **`+0.8%`** — refuting the earlier unconfirmed 32% cross-job gap. Note: the 246 ms vs. 39 ms 10k-row edge-registration gap is **not** attributed solely to runner differences (a same-machine test also varied from 62 to 183 ms).
 
 ---
 
