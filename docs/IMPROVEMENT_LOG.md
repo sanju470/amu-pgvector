@@ -1,0 +1,9 @@
+# Improvement Loop Log (`research/hill-climb`)
+
+| Round | Commit | Action / Change | Verdict | Key Evidence / Run Link |
+|---|---|---|---|---|
+| **0 (Baseline)** | `f39b9a1` | Unmodified `v0.1.3` baseline (`test_step0_baseline.py`, `step0.yml`) | **Reproduced bugs** (`5 failed, 2 passed` on PG 16/17/18) | https://github.com/sanju470/amu-pgvector/actions/runs/51257189192 |
+| **1 (Fix Eval)** | `72a9cb4` | Applied `research/fix_final.sql` to `sql/amu_pgvector.sql` (`scorecard.py`, `fix.yml`) | **Kept** (`7 passed`, upstream `70 passed`, `ALL GATES PASS` on PG 16/17/18) | https://github.com/sanju470/amu-pgvector/actions/runs/51257602078 |
+| **1 (Attacks + Bench)** | `35273c8` | Report corrections + `test_attacks.py` (12 attacks) + `ablation_scale.py` (`improve.yml`) | **Found real defect A2** (`normalize_ident` odd wrapping leaked on PG 16/17/18). Benchmark script failed due to uppercase DB name `imp_scale_R0_100`. | https://github.com/sanju470/amu-pgvector/actions/runs/51262682328 |
+| **2 (A2 Fix Attempt)** | `85165d7` | Changed `amu.normalize_ident()` to single-set `btrim(p_name, E' \t\n\r"\'[]')`; fixed lowercase DB name in `ablation_scale.py` | **REVERTED SQL change** (closed A2 4/4, **but broke upstream parity test** `test_normalize_matches_python['"[mixed quoting]"']` in `Step 0 baseline` run `51263679823`). **Kept** `ablation_scale.py` fix (`improve_metrics.json` succeeded 100%). | https://github.com/sanju470/amu-pgvector/actions/runs/51263679794 (metrics PASS) / https://github.com/sanju470/amu-pgvector/actions/runs/51263679823 (upstream FAIL) |
+| **3 (Revert A2 SQL)** | *(this commit)* | Reverted `amu.normalize_ident()` in `research/fix_final.sql` and `sql/amu_pgvector.sql` to preserve upstream byte-for-byte parity with `amu_governance.sql_lineage._normalize`. | **Kept** (upstream contract preserved; A2 documented as an upstream-library parity constraint). | Verified in `docs/FINAL_EVIDENCE.md`. |
