@@ -113,7 +113,7 @@ def bench_plain_write_alternating(fix_sql_text, repeats=12):
 
 def run_ablation(fix_sql_text):
     """Split fix_final.sql into sections and remove each one in turn."""
-    markers = ["-- S1", "-- S2", "-- S3", "-- S4", "-- S5", "-- S7"]
+    markers = ["-- S1", "-- S2", "-- S3", "-- S4", "-- S5", "-- Round 2", "-- S7"]
     parts = {}
     idxs = [(m, fix_sql_text.index(m)) for m in markers]
     for i, (m, pos) in enumerate(idxs):
@@ -122,10 +122,10 @@ def run_ablation(fix_sql_text):
 
     configs = {
         "no_S1_norm": [parts["-- S2"], parts["-- S3"], parts["-- S4"], parts["-- S5"]],
-        "no_S2_S4_prop": [parts["-- S1"], parts["-- S3"], parts["-- S5"]],
-        "no_S3_S5_lock": [parts["-- S1"], parts["-- S2"], parts["-- S4"]],
-        "no_S4_full_recompute": [parts["-- S1"], parts["-- S2"], parts["-- S3"], parts["-- S5"]],
-        "no_S5_iso": [parts["-- S1"], parts["-- S2"], parts["-- S3"], parts["-- S4"]],
+        "no_S2_S4_prop": [parts["-- S1"], parts["-- Round 2"], parts["-- S3"], parts["-- S5"]],
+        "no_S3_S5_lock": [parts["-- S1"], parts["-- Round 2"], parts["-- S2"], parts["-- S4"]],
+        "no_S4_full_recompute": [parts["-- S1"], parts["-- Round 2"], parts["-- S2"], parts["-- S3"], parts["-- S5"]],
+        "no_S5_iso": [parts["-- S1"], parts["-- Round 2"], parts["-- S2"], parts["-- S3"], parts["-- S4"]],
         "FULL_FINAL": [fix_sql_text],
     }
 
@@ -227,7 +227,7 @@ def bench_scale(fix_sql_text):
         reps = 10
         row = {}
         for label, chunks in [("R0", []), ("FINAL", [fix_sql_text])]:
-            db = f"imp_scale_{label}_{n}"
+            db = f"imp_scale_{label.lower()}_{n}"
             setup_db(db, chunks)
             preload(db, n)
             et = []

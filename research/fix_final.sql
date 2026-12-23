@@ -154,6 +154,23 @@ BEGIN
     RETURN NULL;
 END $$;
 
+-- Round 2 (Attack A2): strip nested whitespace/quotes/brackets in any order.
+CREATE OR REPLACE FUNCTION amu.normalize_ident(p_name text)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v text;
+BEGIN
+  IF p_name IS NULL THEN
+    RETURN NULL;
+  END IF;
+  v := btrim(p_name, E' \t\n\r"\'[]');
+  RETURN regexp_replace(lower(v), '\s+', '_', 'g');
+END;
+$$;
+
 -- S7: repair data written before this fix. Re-running is safe.
 -- If two registry rows differ only in spelling, this stops with a unique
 -- violation instead of guessing which one is right.
