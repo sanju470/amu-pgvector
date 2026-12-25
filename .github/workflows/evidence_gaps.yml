@@ -1,0 +1,97 @@
+name: Evidence gaps closure
+on:
+  push:
+    branches: [research/hill-climb]
+  workflow_dispatch:
+jobs:
+  diagnostics-and-opt-scale:
+    name: gaps diag + opt scale pg${{ matrix.pg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ["16", "18"]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg${{ matrix.pg }}
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: amu_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d amu_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AMU_TEST_DSN: postgresql://amu_owner:amu_owner_password@localhost:5432/amu_dev
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12" }
+      - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - run: uv sync --all-packages --all-extras
+      - name: Run gap diagnostics and FINAL vs FINAL_OPT scaling
+        run: |
+          git show 07a8fd9eadbc87ae3dfee6ca901d8dad1bd275ac:sql/amu_pgvector.sql > /tmp/base.sql
+          AMU_BASE_SQL=/tmp/base.sql AMU_FIX_SQL=$PWD/research/fix_final.sql AMU_OPT_SQL=$PWD/research/fix_optimized.sql uv run python tests/harness/evidence_gaps_bench.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "gaps-diag-pg${{ matrix.pg }}", path: results }
+
+  opt-scorecard-and-upstream:
+    name: FINAL_OPT scorecard + upstream pg16
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: amu_owner
+          POSTGRES_PASSWORD: amu_owner_password
+          POSTGRES_DB: amu_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amu_owner -d amu_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AMU_TEST_DSN: postgresql://amu_owner:amu_owner_password@localhost:5432/amu_dev
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12" }
+      - run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - run: uv sync --all-packages --all-extras
+      - name: Run full 13-scenario scorecard (N=30) + 5-seed stress for FINAL and FINAL_OPT
+        run: |
+          git show 07a8fd9eadbc87ae3dfee6ca901d8dad1bd275ac:sql/amu_pgvector.sql > /tmp/base.sql
+          AMU_BASE_SQL=/tmp/base.sql HC_N=30 uv run python tests/harness/scorecard.py FINAL_BASE research/fix_final.sql
+          AMU_BASE_SQL=/tmp/base.sql HC_N=30 uv run python tests/harness/scorecard.py FINAL_OPT research/fix_final.sql research/fix_optimized.sql
+      - name: Verify hard gates on both FINAL_BASE and FINAL_OPT
+        run: |
+          python3 - <<'PY'
+          import json
+          for name in ("FINAL_BASE", "FINAL_OPT"):
+              r = json.load(open(f"results/{name}.json"))
+              bad = [k for k, v in r["G1_leaks"].items() if v]
+              bad += [k for k, v in r["G2_legit"].items() if not v]
+              bad += [k for k, v in r["G5_failclosed"].items() if not v]
+              for s in r["G3_stress"]:
+                  if s["deadlock_40P01"] or s["final_under_classified"] or s["final_over_classified"] or s["other_errors"]:
+                      bad.append(f"{name} stress: {s}")
+              print(name, "FAILED GATES:" if bad else "ALL GATES PASS", bad or "")
+              if bad:
+                  raise SystemExit(1)
+          PY
+      - name: Run upstream suite with FINAL_OPT appended to temp copy
+        run: |
+          cp sql/amu_pgvector.sql /tmp/orig.sql
+          cat research/fix_optimized.sql >> sql/amu_pgvector.sql
+          set -o pipefail
+          uv run pytest -v packages 2>&1 | tee results/upstream_opt.txt
+          mv /tmp/orig.sql sql/amu_pgvector.sql
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "opt-scorecard-pg16", path: results }
